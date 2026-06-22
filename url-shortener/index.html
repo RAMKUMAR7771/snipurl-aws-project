@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SnipURL – Serverless URL Shortener</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      background: #1a1d27;
+      border: 1px solid #2d3148;
+      border-radius: 16px;
+      padding: 40px;
+      width: 100%;
+      max-width: 520px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+    .logo { font-size: 2rem; font-weight: 800; color: #f97316; margin-bottom: 6px; }
+    .subtitle { color: #94a3b8; font-size: 0.9rem; margin-bottom: 32px; }
+    .aws-badge {
+      display: inline-flex; gap: 6px; flex-wrap: wrap; margin-bottom: 28px;
+    }
+    .badge {
+      background: #1e293b; border: 1px solid #334155;
+      border-radius: 20px; padding: 3px 10px;
+      font-size: 0.75rem; color: #94a3b8;
+    }
+    label { display: block; font-size: 0.85rem; color: #94a3b8; margin-bottom: 6px; }
+    input {
+      width: 100%; padding: 12px 16px;
+      background: #0f1117; border: 1px solid #2d3148;
+      border-radius: 10px; color: #e2e8f0;
+      font-size: 0.95rem; outline: none;
+      transition: border 0.2s;
+    }
+    input:focus { border-color: #f97316; }
+    button {
+      width: 100%; margin-top: 16px; padding: 13px;
+      background: #f97316; border: none; border-radius: 10px;
+      color: white; font-weight: 700; font-size: 1rem;
+      cursor: pointer; transition: background 0.2s;
+    }
+    button:hover { background: #ea6c0a; }
+    .result {
+      margin-top: 24px; padding: 16px;
+      background: #0f1117; border: 1px solid #2d3148;
+      border-radius: 10px; display: none;
+    }
+    .result.show { display: block; }
+    .result-label { font-size: 0.8rem; color: #94a3b8; margin-bottom: 6px; }
+    .short-url {
+      color: #f97316; font-weight: 700; font-size: 1rem;
+      word-break: break-all; cursor: pointer;
+    }
+    .copy-btn {
+      width: auto; margin-top: 10px; padding: 8px 20px;
+      font-size: 0.85rem; background: #1e293b;
+      border: 1px solid #334155; color: #e2e8f0; font-weight: 600;
+    }
+    .copy-btn:hover { background: #2d3748; }
+    .error { color: #f87171; font-size: 0.85rem; margin-top: 12px; display: none; }
+    .error.show { display: block; }
+    .stats-section { margin-top: 32px; border-top: 1px solid #2d3148; padding-top: 24px; }
+    .stats-title { font-size: 0.85rem; color: #94a3b8; margin-bottom: 10px; }
+    .stats-input-row { display: flex; gap: 8px; }
+    .stats-input-row input { flex: 1; }
+    .stats-input-row button { width: auto; padding: 12px 18px; margin-top: 0; font-size: 0.85rem; }
+    .stats-result {
+      margin-top: 12px; padding: 14px;
+      background: #0f1117; border: 1px solid #2d3148;
+      border-radius: 10px; font-size: 0.85rem;
+      display: none;
+    }
+    .stats-result.show { display: block; }
+    .stat-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+    .stat-key { color: #94a3b8; }
+    .stat-val { color: #e2e8f0; font-weight: 600; }
+    footer { margin-top: 32px; font-size: 0.78rem; color: #475569; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">⚡ SnipURL</div>
+    <div class="subtitle">Serverless URL Shortener on AWS</div>
+    <div class="aws-badge">
+      <span class="badge">AWS Lambda</span>
+      <span class="badge">DynamoDB</span>
+      <span class="badge">API Gateway</span>
+    </div>
+
+    <label for="longUrl">Paste your long URL</label>
+    <input type="url" id="longUrl" placeholder="https://example.com/very/long/url/here" />
+    <button onclick="shortenUrl()">Shorten URL</button>
+
+    <div class="error" id="errorBox"></div>
+
+    <div class="result" id="resultBox">
+      <div class="result-label">Your short URL:</div>
+      <div class="short-url" id="shortUrlText" onclick="copyUrl()"></div>
+      <button class="copy-btn" onclick="copyUrl()">📋 Copy</button>
+    </div>
+
+    <div class="stats-section">
+      <div class="stats-title">Check click stats for a short code</div>
+      <div class="stats-input-row">
+        <input type="text" id="statsCode" placeholder="e.g. aB3xYz" />
+        <button onclick="getStats()">Stats</button>
+      </div>
+      <div class="stats-result" id="statsResult"></div>
+    </div>
+  </div>
+
+  <footer>Built by Ramkumar &nbsp;·&nbsp; AWS Lambda + DynamoDB + API Gateway</footer>
+
+  <script>
+    // Replace this with your actual API Gateway base URL after deployment
+    const API_BASE = 'https://your-api-id.execute-api.ap-south-1.amazonaws.com/prod';
+
+    async function shortenUrl() {
+      const longUrl = document.getElementById('longUrl').value.trim();
+      const errorBox = document.getElementById('errorBox');
+      const resultBox = document.getElementById('resultBox');
+      errorBox.className = 'error';
+      resultBox.className = 'result';
+
+      if (!longUrl) {
+        showError('Please enter a URL.');
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/shorten`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ long_url: longUrl })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          document.getElementById('shortUrlText').textContent = data.short_url;
+          resultBox.className = 'result show';
+        } else {
+          showError(data.error || 'Something went wrong.');
+        }
+      } catch (e) {
+        showError('Could not reach API. Check your API_BASE URL in index.html.');
+      }
+    }
+
+    async function getStats() {
+      const code = document.getElementById('statsCode').value.trim();
+      const statsResult = document.getElementById('statsResult');
+      statsResult.className = 'stats-result';
+      if (!code) return;
+
+      try {
+        const res = await fetch(`${API_BASE}/stats/${code}`);
+        const data = await res.json();
+        if (res.ok) {
+          statsResult.innerHTML = `
+            <div class="stat-row"><span class="stat-key">Short Code</span><span class="stat-val">${data.short_code}</span></div>
+            <div class="stat-row"><span class="stat-key">Clicks</span><span class="stat-val">${data.click_count}</span></div>
+            <div class="stat-row"><span class="stat-key">Created</span><span class="stat-val">${data.created_at.split('T')[0]}</span></div>
+            <div class="stat-row"><span class="stat-key">Original URL</span><span class="stat-val" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${data.long_url}</span></div>
+          `;
+          statsResult.className = 'stats-result show';
+        } else {
+          statsResult.innerHTML = `<span style="color:#f87171">${data.error}</span>`;
+          statsResult.className = 'stats-result show';
+        }
+      } catch (e) {
+        statsResult.innerHTML = `<span style="color:#f87171">Could not reach API.</span>`;
+        statsResult.className = 'stats-result show';
+      }
+    }
+
+    function copyUrl() {
+      const text = document.getElementById('shortUrlText').textContent;
+      navigator.clipboard.writeText(text).then(() => alert('Copied!'));
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('errorBox');
+      el.textContent = msg;
+      el.className = 'error show';
+    }
+  </script>
+</body>
+</html>
